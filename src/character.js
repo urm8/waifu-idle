@@ -9,9 +9,19 @@ export class Character {
     this.mouseX = cx; this.mouseY = cy - 100;
     this.dancing = false;
     this.noteTimer = 0;
+    this.theme = {
+      hair: '#4a2d6b',
+      hairLight: '#5c3a8a',
+      dressTop: '#ff6b9d',
+      dressBottom: '#c44dff',
+      eye: '#7c3aed',
+    };
   }
   nextBlink() { return 3000 + Math.random() * 4000; }
   setMouse(x, y) { this.mouseX = x; this.mouseY = y; }
+  setTheme(theme) {
+    this.theme = { ...this.theme, ...theme };
+  }
   setDancing(isDancing) {
     this.dancing = Boolean(isDancing);
   }
@@ -78,7 +88,7 @@ export class Character {
     ctx.beginPath(); ctx.moveTo(x-26, y-8); ctx.quadraticCurveTo(x-48, y+2-armLift, x-54, y+26-armLift); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x+26, y-8); ctx.quadraticCurveTo(x+48, y+2+armLift, x+54, y+26+armLift); ctx.stroke();
     const g = ctx.createLinearGradient(x, y-15, x, y+55);
-    g.addColorStop(0, '#ff6b9d'); g.addColorStop(1, '#c44dff');
+    g.addColorStop(0, this.theme.dressTop); g.addColorStop(1, this.theme.dressBottom);
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.moveTo(x-28,y-15); ctx.quadraticCurveTo(x-35,y+30,x-40,y+55);
     ctx.lineTo(x+40,y+55); ctx.quadraticCurveTo(x+35,y+30,x+28,y-15); ctx.closePath(); ctx.fill();
@@ -90,13 +100,13 @@ export class Character {
     ctx.save();
     const off = this.reaction==='shy' ? 5 : 0;
     const X = x+off;
-    ctx.fillStyle='#4a2d6b'; ctx.beginPath(); ctx.ellipse(X,y+2,46,48,0,0,TWO_PI); ctx.fill();
+    ctx.fillStyle=this.theme.hair; ctx.beginPath(); ctx.ellipse(X,y+2,46,48,0,0,TWO_PI); ctx.fill();
     ctx.fillStyle='#ffe0d0'; ctx.beginPath(); ctx.ellipse(X,y+4,36,38,0,0,TWO_PI); ctx.fill();
-    ctx.fillStyle='#5c3a8a'; ctx.beginPath(); ctx.ellipse(X,y-18,42,24,0,Math.PI,TWO_PI); ctx.fill();
-    ctx.fillStyle='#4a2d6b';
+    ctx.fillStyle=this.theme.hairLight; ctx.beginPath(); ctx.ellipse(X,y-18,42,24,0,Math.PI,TWO_PI); ctx.fill();
+    ctx.fillStyle=this.theme.hair;
     ctx.beginPath(); ctx.ellipse(X-38,y+10,12,40,-0.15,0,TWO_PI); ctx.fill();
     ctx.beginPath(); ctx.ellipse(X+38,y+10,12,40,0.15,0,TWO_PI); ctx.fill();
-    ctx.strokeStyle='#5c3a8a'; ctx.lineWidth=3; ctx.lineCap='round';
+    ctx.strokeStyle=this.theme.hairLight; ctx.lineWidth=3; ctx.lineCap='round';
     const wave = Math.sin(this.time/(this.dancing ? 190 : 600))*3;
     ctx.beginPath(); ctx.moveTo(X,y-40); ctx.quadraticCurveTo(X+10+wave,y-60,X+5,y-55); ctx.stroke();
     this.drawEyes(ctx, X, y+4);
@@ -138,7 +148,7 @@ export class Character {
     for (const ex of [lx,rx]) {
       ctx.fillStyle='#fff'; ctx.beginPath(); ctx.ellipse(ex,ey,9,11,0,0,TWO_PI); ctx.fill();
       ctx.strokeStyle='#4a2d6b'; ctx.lineWidth=1.5; ctx.stroke();
-      ctx.fillStyle='#7c3aed'; ctx.beginPath(); ctx.arc(ex+ox,ey+oy,5.5,0,TWO_PI); ctx.fill();
+      ctx.fillStyle=this.theme.eye; ctx.beginPath(); ctx.arc(ex+ox,ey+oy,5.5,0,TWO_PI); ctx.fill();
       ctx.fillStyle='#2d1050'; ctx.beginPath(); ctx.arc(ex+ox,ey+oy,2.5,0,TWO_PI); ctx.fill();
       ctx.fillStyle='rgba(255,255,255,0.85)';
       ctx.beginPath(); ctx.arc(ex+ox+2,ey+oy-3,2,0,TWO_PI); ctx.fill();

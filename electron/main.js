@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage } = require('electron');
-const { execFile, spawnSync } = require('child_process');
+const { execFile, spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -10,7 +10,11 @@ let audioActivityTimer;
 let audioActivityPending = false;
 let systemAudioPlaying = false;
 let lastAudioActivityAt = 0;
+let apfelServerProcess;
+let apfelServerStarting;
 const AUDIO_QUIET_GRACE_MS = 900;
+const APFEL_MODEL = 'apple-foundationmodel';
+const APFEL_FALLBACK_PORT = 11435;
 
 function getLoadURL() {
   const distIndex = path.join(__dirname, '..', 'dist', 'index.html');
@@ -26,10 +30,10 @@ function createWindow() {
   const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
 
   mainWindow = new BrowserWindow({
-    width: 220,
-    height: 340,
-    x: screenW - 240,
-    y: screenH - 360,
+    width: 300,
+    height: 560,
+    x: screenW - 320,
+    y: screenH - 580,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -167,9 +171,181 @@ function pollAudioPowerAssertion() {
 
 ipcMain.handle('get-mouse-position', () => screen.getCursorScreenPoint());
 ipcMain.handle('get-system-audio-playing', () => systemAudioPlaying);
+ipcMain.handle('waifu-chat', async (_event, payload) => {
+  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  return requestApfelChat({
+    model: payload?.model || APFEL_MODEL,
+    messages,
+    temperature: 0.85,
+    max_tokens: 180,
+  });
+});
+
+async function requestApfelChat(body) {
+  try {
+    return await requestApfelCLI(body.messages);
+  } catch {
+    // Fall back to HTTP server mode when the CLI is unavailable or busy.
+  }
+
+  const urls = getApfelBaseURLs();
+  let lastError;
+
+  for (const baseURL of urls) {
+    try {
+      return await postApfelChat(baseURL, body);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  await ensureApfelFallbackServer();
+  try {
+    return await postApfelChat(`http://127.0.0.1:${APFEL_FALLBACK_PORT}/v1`, body);
+  } catch (error) {
+    lastError = error;
+  }
+
+  throw lastError || new Error('Apfel is unavailable');
+}
+
+function getApfelBaseURLs() {
+  const configured = process.env.WAIFU_APFEL_BASE_URL;
+  return [
+    configured,
+    'http://127.0.0.1:11434/v1',
+    `http://127.0.0.1:${APFEL_FALLBACK_PORT}/v1`,
+  ].filter(Boolean);
+}
+
+async function postApfelChat(baseURL, body) {
+  const response = await fetch(`${baseURL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Apfel request failed at ${baseURL} with HTTP ${response.status}: ${text}`);
+  }
+
+  const data = await response.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error('Apfel returned an empty response');
+  return content.trim();
+}
+
+async function ensureApfelFallbackServer() {
+  if (apfelServerProcess && !apfelServerProcess.killed) return;
+  if (apfelServerStarting) return apfelServerStarting;
+
+  apfelServerStarting = new Promise((resolve, reject) => {
+    const apfelPath = findApfelExecutable();
+    if (!apfelPath) {
+      reject(new Error('apfel executable was not found'));
+      return;
+    }
+
+    apfelServerProcess = spawn(apfelPath, [
+      '--serve',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(APFEL_FALLBACK_PORT),
+    ], {
+      stdio: 'ignore',
+      env: process.env,
+    });
+
+    apfelServerProcess.once('error', reject);
+    apfelServerProcess.unref();
+    waitForApfelServer(`http://127.0.0.1:${APFEL_FALLBACK_PORT}/v1`).then(resolve, reject);
+  }).finally(() => {
+    apfelServerStarting = null;
+  });
+
+  return apfelServerStarting;
+}
+
+async function waitForApfelServer(baseURL) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < 5000) {
+    try {
+      const response = await fetch(`${baseURL}/models`);
+      if (response.ok) return;
+    } catch {
+      // Keep waiting until the server finishes binding.
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(`Apfel server did not become ready at ${baseURL}`);
+}
+
+function requestApfelCLI(messages) {
+  return new Promise((resolve, reject) => {
+    const apfelPath = findApfelExecutable();
+    if (!apfelPath) {
+      reject(new Error('apfel executable was not found'));
+      return;
+    }
+
+    const { system, prompt } = buildApfelCLIPrompt(messages);
+    execFile(apfelPath, [
+      '-q',
+      '--permissive',
+      '-s',
+      system,
+      prompt,
+    ], {
+      timeout: 60000,
+      maxBuffer: 1024 * 1024,
+      env: process.env,
+    }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error(stderr.trim() || error.message));
+        return;
+      }
+
+      const content = stdout.trim();
+      if (!content) {
+        reject(new Error('Apfel CLI returned an empty response'));
+        return;
+      }
+
+      resolve(content);
+    });
+  });
+}
+
+function buildApfelCLIPrompt(messages) {
+  const safeMessages = Array.isArray(messages) ? messages : [];
+  const system = safeMessages.find(message => message.role === 'system')?.content || 'You are a useful assistant.';
+  const turns = safeMessages
+    .filter(message => message.role !== 'system' && message.content)
+    .slice(-8)
+    .map(message => {
+      const speaker = message.role === 'assistant' ? 'Assistant' : 'User';
+      return `${speaker}: ${message.content}`;
+    })
+    .join('\n');
+
+  return {
+    system,
+    prompt: `${turns}\nAssistant:`,
+  };
+}
+
+function findApfelExecutable() {
+  for (const candidate of ['/opt/homebrew/bin/apfel', '/usr/local/bin/apfel']) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return 'apfel';
+}
 
 app.whenReady().then(() => { createWindow(); createTray(); });
 app.on('before-quit', () => {
   if (audioActivityTimer) clearInterval(audioActivityTimer);
+  if (apfelServerProcess && !apfelServerProcess.killed) apfelServerProcess.kill();
 });
 app.on('window-all-closed', () => app.quit());
