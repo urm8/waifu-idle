@@ -11,6 +11,8 @@ const character = new Character(CX, CY);
 const idle = new IdleSystem();
 const dialogue = new DialogueBubble();
 const milestones = getMilestoneThresholds();
+let systemAudioPlaying = false;
+let hasSystemAudioState = false;
 
 dialogue.show(getGreeting());
 let lastTime = performance.now();
@@ -30,11 +32,36 @@ canvas.addEventListener('click', (e) => {
 
 if (window.waifuAPI) {
   window.waifuAPI.onMouseMove(pos => character.setMouse(pos.x, pos.y));
+  window.waifuAPI.getSystemAudioPlaying?.().then(isPlaying => {
+    setSystemAudioPlaying(isPlaying, false);
+  });
+  window.waifuAPI.onSystemAudioPlayingChanged?.(isPlaying => {
+    setSystemAudioPlaying(isPlaying, true);
+  });
 } else {
   canvas.addEventListener('mousemove', e => {
     const r = canvas.getBoundingClientRect();
     character.setMouse(e.clientX - r.left, e.clientY - r.top);
   });
+}
+
+window.setWaifuMusicPlaying = (isPlaying) => setSystemAudioPlaying(isPlaying, true);
+window.setWaifuSystemAudioPlaying = (isPlaying) => setSystemAudioPlaying(isPlaying, true);
+
+function setSystemAudioPlaying(isPlaying, announce) {
+  const next = Boolean(isPlaying);
+  const changed = !hasSystemAudioState || systemAudioPlaying !== next;
+  hasSystemAudioState = true;
+  systemAudioPlaying = next;
+  character.setDancing(next);
+
+  if (!announce || !changed) return;
+  if (next) {
+    character.triggerReaction('happy');
+    dialogue.show("I hear the beat~!");
+  } else {
+    dialogue.show("It got quiet...");
+  }
 }
 
 function drawAffection() {
