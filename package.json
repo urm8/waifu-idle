@@ -1,0 +1,17 @@
+{
+  "name": "waifu-idle",
+  "version": "0.1.0",
+  "description": "Desktop companion idle game — a waifu that lives on your Mac desktop",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "start": "vite build && electron .",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "electron": "^35.1.2",
+    "vite": "^6.3.5",
+    "wait-on": "^8.0.3"
+  }
+}
